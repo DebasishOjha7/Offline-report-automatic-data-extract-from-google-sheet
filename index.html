@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Final Vehicle Status Dashboard</title>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root { --bg-color: #1a1f2b; --glass-bg: #242936; --border-color: #374151; --text-gray: #9ca3af; }
+        body { background: var(--bg-color); color: white; font-family: 'Inter', sans-serif; padding: 15px; margin: 0; }
+        header { text-align: center; margin-bottom: 25px; }
+        header h1 { font-size: 1.2rem; margin: 0; text-transform: uppercase; letter-spacing: 1px; color: #fff; }
+        header p { font-size: 0.9rem; color: #fbbf24; margin: 5px 0; font-weight: bold; border: 1px solid #374151; display: inline-block; padding: 2px 10px; border-radius: 5px; }
+        
+        .stats-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 20px; }
+        .card { padding: 15px 5px; border-radius: 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 5px; box-shadow: 0 4px 6px rgba(0,0,0,0.2); }
+        .card .val { font-size: 1.4rem; font-weight: 800; }
+        .card .label { font-size: 0.6rem; text-transform: uppercase; font-weight: 600; }
+        
+        .blue { background: #2563eb; } .green { background: #16a34a; } .orange { background: #ea580c; } .red { background: #dc2626; } .dark-red { background: #7f1d1d; }
+        
+        /* FIX: Aligning the boxes to the top */
+        .middle-section { display: grid; grid-template-columns: 1.8fr 1fr; gap: 15px; margin-bottom: 20px; align-items: start; }
+        .glass { background: var(--glass-bg); padding: 20px; border-radius: 15px; border: 1px solid var(--border-color); }
+        
+        h3 { font-size: 0.85rem; margin-bottom: 15px; color: #fff; border-left: 4px solid #2563eb; padding-left: 10px; text-transform: uppercase; }
+        
+        table { width: 100%; border-collapse: collapse; font-size: 0.75rem; }
+        th { text-align: left; color: var(--text-gray); padding: 10px; border-bottom: 2px solid var(--border-color); }
+        td { padding: 10px; border-bottom: 1px solid #1f2937; }
+        
+        .chart-container { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+        .donut-wrapper { position: relative; width: 100px; height: 100px; display: flex; align-items: center; justify-content: center; }
+        .donut-inner { position: absolute; font-size: 1.2rem; font-weight: 800; }
+        #legend-text { font-size: 0.7rem; margin-top: 15px; color: var(--text-gray); font-weight: 500; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1 id="shift-title">LOADING DASHBOARD...</h1>
+        <p id="live-date">--/--/----</p>
+    </header>
+
+    <div class="stats-grid">
+        <div class="card blue"><i data-lucide="truck"></i><div class="val" id="t-total">0</div><div class="label">Total</div></div>
+        <div class="card green"><i data-lucide="arrow-up-circle"></i><div class="val" id="t-moving">0</div><div class="label">Moving</div></div>
+        <div class="card orange"><i data-lucide="coffee"></i><div class="val" id="t-idling">0</div><div class="label">Idling</div></div>
+        <div class="card red"><i data-lucide="octagon"></i><div class="val" id="t-stopped">0</div><div class="label">Stopped</div></div>
+        <div class="card dark-red"><i data-lucide="clock"></i><div class="val" id="t-offline">0</div><div class="label">Offline</div></div>
+    </div>
+
+    <div class="middle-section">
+        <div class="glass">
+            <h3>DESTINATION-WISE STATUS</h3>
+            <table>
+                <thead>
+                    <tr><th>Destination</th><th>Moving</th><th>Idling</th><th>Stopped</th><th>Offline</th><th>Total</th></tr>
+                </thead>
+                <tbody id="dest-body"></tbody>
+            </table>
+        </div>
+        <div class="glass chart-container">
+            <h3>ONLINE STATUS</h3>
+            <div class="donut-wrapper">
+                <svg width="100" height="100" viewBox="0 0 100 100">
+                    <circle cx="50" cy="50" r="40" fill="transparent" stroke="#444" stroke-width="8"/>
+                    <circle id="online-bar" cx="50" cy="50" r="40" fill="transparent" stroke="#22c55e" stroke-width="8" stroke-dasharray="251" stroke-dashoffset="251" transform="rotate(-90 50 50)"/>
+                </svg>
+                <div class="donut-inner" id="percent-text">0%</div>
+            </div>
+            <div id="legend-text">Online: 0% | Offline: 0%</div>
+        </div>
+    </div>
+
+    <div class="glass" style="overflow-x: auto;">
+        <h3>OFFLINE VEHICLE DETAILS</h3>
+        <table>
+            <thead>
+                <tr><th>Vehicle No</th><th>Last Data</th><th>Since</th><th>Location</th></tr>
+            </thead>
+            <tbody id="offline-body"></tbody>
+        </table>
+    </div>
+
+    <script>
+        const STATUS_SHEET_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRfw7wzegOdiNXpCZR3us0WNuzFhcfGgeqeL5Cv738Fnj1cFhOZnOeC3LWU7LHsKIwloI1vivKp7w3S/pub?gid=0&single=true&output=csv";
+        const OFFLINE_SHEET_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRfw7wzegOdiNXpCZR3us0WNuzFhcfGgeqeL5Cv738Fnj1cFhOZnOeC3LWU7LHsKIwloI1vivKp7w3S/pub?gid=1106353728&single=true&output=csv";
+        const HEADER_SHEET_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRfw7wzegOdiNXpCZR3us0WNuzFhcfGgeqeL5Cv738Fnj1cFhOZnOeC3LWU7LHsKIwloI1vivKp7w3S/pub?gid=1614827931&single=true&output=csv";
+
+        async function fetchData() {
+            try {
+                const resH = await fetch(HEADER_SHEET_CSV);
+                const csvH = await resH.text();
+                const hData = csvH.split("\n")[1].split(",");
+                document.getElementById('live-date').innerText = "Date: " + hData[0];
+                document.getElementById('shift-title').innerText = hData[1] + " VEHICLE STATUS DASHBOARD - " + hData[2];
+
+                const res1 = await fetch(STATUS_SHEET_CSV);
+                const csv1 = await res1.text();
+                const rows1 = csv1.split("\n").slice(1);
+                let tM=0, tI=0, tS=0, tO=0, tT=0, dHTML="";
+                
+                rows1.forEach(row => {
+                    const c = row.split(",").map(s => s.trim());
+                    if(c.length >= 5 && c[0] !== "") {
+                        const m=parseInt(c[1])||0, i=parseInt(c[2])||0, s=parseInt(c[3])||0, o=parseInt(c[4])||0;
+                        const sum = m+i+s+o;
+                        tM+=m; tI+=i; tS+=s; tO+=o; tT+=sum;
+                        dHTML += `<tr><td>${c[0]}</td><td>${m}</td><td>${i}</td><td>${s}</td><td>${o}</td><td style="font-weight:bold;">${sum}</td></tr>`;
+                    }
+                });
+                document.getElementById('t-total').innerText = tT;
+                document.getElementById('t-moving').innerText = tM;
+                document.getElementById('t-idling').innerText = tI;
+                document.getElementById('t-stopped').innerText = tS;
+                document.getElementById('t-offline').innerText = tO;
+                document.getElementById('dest-body').innerHTML = dHTML;
+
+                const per = tT > 0 ? Math.round(((tT-tO)/tT)*100) : 0;
+                document.getElementById('percent-text').innerText = per + "%";
+                document.getElementById('online-bar').style.strokeDashoffset = 251 - (per/100*251);
+                document.getElementById('legend-text').innerText = `Online: ${per}% | Offline: ${100 - per}%`;
+
+                // UPDATED: Only 4 columns for Offline Table
+                const res2 = await fetch(OFFLINE_SHEET_CSV);
+                const csv2 = await res2.text();
+                const rows2 = csv2.split("\n").slice(1);
+                let oHTML = "";
+                rows2.forEach(row => {
+                    // Regex helps handle commas in location/address
+                    const c = row.match(/(".*?"|[^,]+)/g);
+                    if(c && c.length >= 4 && c[0] !== "") {
+                        const loc = c[3].replace(/"/g, '');
+                        oHTML += `<tr><td style="color:#60a5fa; font-weight:bold;">${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td><td style="font-size:0.7rem; color:#d1d5db;">${loc}</td></tr>`;
+                    }
+                });
+                document.getElementById('offline-body').innerHTML = oHTML;
+                lucide.createIcons();
+            } catch (e) { console.log("Updating..."); }
+        }
+
+        fetchData();
+        setInterval(fetchData, 60000);
+    </script>
+</body>
+</html>
